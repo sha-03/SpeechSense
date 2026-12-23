@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0e171d">
+  <title>SpeechSense — Speech Emotion Recognition</title>
+  <meta name="description" content="Analyze a short speech sample using a trained audio emotion classifier.">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{{ url_for('index') }}" aria-label="SpeechSense home">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span>Speech<span class="brand-accent">Sense</span></span>
+      </a>
+      <div class="system-status"><span class="dot {{ 'ready' if model_files_present else 'warning' }}"></span>{{ 'Model files detected' if model_files_present else 'Model setup required' }}</div>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="intro">
+      <div>
+        <p class="eyebrow">SPEECH EMOTION RECOGNITION</p>
+        <h1>Explore the tone<br class="desktop-break"> of your voice.</h1>
+        <p>Upload a recording or use your microphone to see how the trained model classifies speech.</p>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="orbit one"></div><div class="orbit two"></div><div class="orbit three"></div>
+        <div class="hero-wave">
+          {% for h in [10,18,32,48,24,62,88,40,112,72,136,92,48,110,68,34,78,52,22,36,18,9] %}
+          <span style="--h:{{ h }}px"></span>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+
+    {% if not model_files_present %}
+    <aside class="notice warning-notice"><strong>Model setup required</strong> — An administrator must add the trained model and scaler before analysis is available.</aside>
+    {% endif %}
+
+    <div class="workspace">
+      <section class="panel input-panel" aria-labelledby="input-title">
+        <div class="section-head"><div><h2 id="input-title">Audio input</h2><p>Choose how to add your recording.</p></div></div>
+        <form id="audio-form" action="{{ url_for('predict') }}" method="post" enctype="multipart/form-data">
+          <div class="mode-switch" aria-label="Audio input mode">
+            <button class="tab active" id="upload-mode" type="button" aria-pressed="true">Upload audio</button>
+            <button class="tab" id="record-mode" type="button" aria-pressed="false">Record voice</button>
+          </div>
+          <div id="upload-panel">
+            <label class="dropzone" id="dropzone" for="audio">
+              <span class="upload-icon" aria-hidden="true"><span>↑</span></span>
+              <strong>Drop your audio file here</strong>
+              <span>or <span class="accent">browse files</span></span>
+              <small>WAV or MP3 · up to 25 MB</small>
+              <input type="file" id="audio" name="audio" accept=".wav,.mp3,audio/wav,audio/mpeg" required>
+            </label>
+          </div>
+          <div id="record-panel" hidden>
+            <div class="record-box">
+              <div class="record-indicator" id="record-indicator" aria-hidden="true"><span></span></div>
+              <div class="record-clock" id="record-clock">00:00</div>
+              <p id="record-prompt">Record 3–10 seconds of clear speech.</p>
+              <button class="secondary" id="record-button" type="button">Start recording</button>
+              <small>Microphone permission required · 30-second maximum</small>
+            </div>
+          </div>
+          <div class="audio-preview" id="audio-preview" hidden>
+            <div class="file-head"><div class="file-information"><strong id="file-name">Audio recording</strong><small id="file-info"></small></div><button type="button" id="remove-file" class="text-button">Remove</button></div>
+            <audio id="audio-player" controls preload="metadata" aria-label="Selected audio preview"></audio>
+          </div>
+          <p class="notice inline-error" id="client-error" role="alert" hidden></p>
+          <button id="analyze-button" class="primary" type="submit"><span id="analyze-label">Analyze audio</span><span class="arrow" aria-hidden="true">→</span></button>
+          <p class="footnote"><span class="mini-lock" aria-hidden="true">◈</span> Use only audio you have permission to share. Uploads are deleted after processing.</p>
+        </form>
+      </section>
+      <section class="panel results-panel" aria-labelledby="result-title">
+        <div class="section-head"><div><h2 id="result-title">Analysis results</h2><p>Model output for your audio sample.</p></div></div>
+        <div class="result-empty" id="empty-state" {% if result or error %}hidden{% endif %}>
+          <div class="empty-icon" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+          <h3>Ready when you are</h3>
+          <p>Add an audio sample and select Analyze audio.</p>
+        </div>
+        <div id="loading-state" class="result-empty" hidden><div class="spinner" aria-hidden="true"></div><h3>Analyzing audio…</h3><p>Extracting audio features and running the model. The first analysis may take longer.</p></div>
+        <div id="result-error" role="alert" class="notice warning-notice" {% if not error %}hidden{% endif %}>{{ error or '' }}</div>
+        <div id="result-content" aria-live="polite" {% if not result %}hidden{% endif %}>
+          <div class="prediction-tile">
+            <div><p class="eyebrow">PREDICTED LABEL</p><h3 id="prediction">{{ result.prediction if result else '' }}</h3></div>
+            <div class="confidence-tile"><strong id="confidence">{% if result and result.confidence is not none %}{{ result.confidence }}%{% else %}—{% endif %}</strong><small>Model score</small></div>
+          </div>
+          <div class="scores-head"><h3>Class scores</h3><span>Model probability</span></div>
+          <div id="scores" class="scores">
+            {% if result %}
+              {% for item in result.scores %}
+              <div class="score-row"><div><span>{{ item.label }}</span><strong>{{ item.score }}%</strong></div><progress max="100" value="{{ item.score }}">{{ item.score }}%</progress></div>
+              {% else %}<p class="muted">This model does not provide class probabilities.</p>{% endfor %}
+            {% endif %}
+          </div>
+          <div class="result-meta"><span>Segment analyzed</span><strong id="segment">{{ result.analyzed_seconds ~ ' s' if result else '' }}</strong></div>
+          <p class="footnote">A prediction is a model estimate of vocal patterns, not proof of a person's actual feelings or mental health.</p>
+          <button id="download-result" class="secondary" type="button">Download result (.json)</button>
+        </div>
+        <script id="initial-result" type="application/json">{{ result | tojson }}</script>
+      </section>
+    </div>
+    <section class="panel history-panel">
+      <div class="section-head history-head">
+        <div><h2>Session history</h2><p>Compare predictions from this tab. History is cleared when the page is reloaded.</p></div>
+        <button type="button" class="text-button" id="clear-history">Clear history</button>
+      </div>
+      <div id="history-empty" class="history-empty">Your completed analyses will appear here.</div>
+      <div class="history-table-wrap" id="history-table-wrap" hidden>
+        <table><thead><tr><th scope="col">Time</th><th scope="col">Prediction</th><th scope="col">Model score</th></tr></thead><tbody id="history-body"></tbody></table>
+      </div>
+    </section>
+    <details class="help-panel">
+      <summary>How to get a useful result</summary>
+      <p>Use a clear recording of one speaker, with minimal background noise. The original model processes up to 2.5 seconds starting 0.6 seconds into the recording. Its reliability depends on the training data and the recording conditions. Try multiple samples rather than relying on a single prediction.</p>
+    </details>
+    <footer>SpeechSense <span>·</span> Flask + machine learning <span>·</span> Educational audio classification project</footer>
+  </main>
+</body>
+</html>
